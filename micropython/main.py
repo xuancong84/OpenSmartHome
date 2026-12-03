@@ -280,7 +280,7 @@ g.dft_eval = Eval
 
 class WebServer:
 	def __init__(self, host='0.0.0.0', captivePortalIP='', port=80, max_conn=3):
-		self.cmd = ''
+		self.cmd = []
 		routeHandlers = [
 			( "/", "GET", lambda clie, resp: resp.WriteResponseFile('/static/hub.html', "text/html") ),
 			( "/status", "GET", lambda clie, resp: resp.WriteResponseJSONOk(auto_status(g, {
@@ -295,7 +295,7 @@ class WebServer:
 			( "/hello", "GET", lambda *_: f'Hello world!' ),
 			( "/exec", "GET", lambda clie, resp: str(Exec(clie.GetRequestQueryString(True))) ),
 			( "/eval", "GET", lambda clie, resp: str(Eval(clie.GetRequestQueryString(True))) ),
-			( "/set_cmd", "GET", lambda clie, resp: self.set_cmd(clie.GetRequestQueryString(True)) ),
+			( "/add_cmd", "GET", lambda clie, resp: self.add_cmd(clie.GetRequestQueryString(True)) ),
 			( "/wifi_save", "POST", lambda clie, resp: save_file('secret.py', clie.YieldRequestContent()) ),
 			( "/wifi_load", "GET", lambda clie, resp: resp.WriteResponseJSONOk(read_py_obj('secret.py')) ),
 			( "/rf_record", "GET", lambda clie, resp: resp.WriteResponseJSONOk(rfc.recv()) ),
@@ -355,9 +355,9 @@ class WebServer:
 			execRL(key, 'localASR')
 		g.flashLED()
 
-	def set_cmd(self, vn):
+	def add_cmd(self, vn):
 		prt(f'Setting cmd to :{vn}')
-		self.cmd = vn
+		self.cmd.append(vn)
 		return 'OK'
 
 	def handleDNS(self):
@@ -392,8 +392,7 @@ class WebServer:
 					gc.collect()
 					time.sleep(0.1)
 					if self.cmd:
-						Exec(self.cmd)
-						self.cmd = ''
+						Exec(self.cmd.pop(0))
 				if hasattr(g, 'MSENSOR'):
 					g.MSENSOR.run1()
 			except Exception as e:

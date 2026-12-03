@@ -238,12 +238,15 @@ def execRC(s, stack=0):
 
 # Relay execute
 lastCMD, lastTMS, lastSRC = '', 0, ''
-def execRL(s, SRC=''):
+def noDup(s, SRC=''):
 	global lastCMD, lastTMS, lastSRC
 	tms = time.time()
 	run = s!=lastCMD or SRC==lastSRC or abs(tms-lastTMS)>P['RL_MAX_DELAY']
 	lastCMD, lastTMS, lastSRC = s, tms, SRC
-	return execRC(s) if run else 'SKIP'
+	return run
+
+def execRL(s, SRC=''):
+	return execRC(s) if noDup(s, SRC) else 'SKIP'
 
 def Exec(cmd):
 	global err
@@ -293,7 +296,7 @@ def heap_free():
 
 class WebServer:
 	def __init__(self, host='0.0.0.0', captivePortalIP='', port=80, max_conn=5):
-		self.cmd = ''
+		self.cmd = []
 		routeHandlers = [
 			( "/", "GET", lambda clie, resp: resp.WriteResponseFile('/static/hub.html', "text/html") ),
 			( "/status", "GET", lambda clie, resp: resp.WriteResponseJSONOk(auto_status(g, {
@@ -308,7 +311,7 @@ class WebServer:
 			( "/hello", "GET", lambda *_: f'Hello world!' ),
 			( "/exec", "GET", lambda clie, resp: Exec(clie.GetRequestQueryString(True)) ),
 			( "/eval", "GET", lambda clie, resp: Eval(clie.GetRequestQueryString(True)) ),
-			( "/set_cmd", "GET", lambda clie, resp: self.set_cmd(clie.GetRequestQueryString(True)) ),
+			( "/add_cmd", "GET", lambda clie, resp: self.add_cmd(clie.GetRequestQueryString(True)) ),
 			( "/wifi_save", "POST", lambda clie, resp: save_file('secret.py', clie.YieldRequestContent()) ),
 			( "/wifi_load", "GET", lambda clie, resp: resp.WriteResponseJSONOk(read_py_obj('secret.py')) ),
 			( "/rf_record", "GET", lambda clie, resp: resp.WriteResponseJSONOk(rfc.recv()) ),
@@ -371,12 +374,13 @@ class WebServer:
 		if timer_trap:
 			run_timer(key)
 		else:
-			execRL(key, 'localASR')
+			if noDup(key, 'localASR'):
+				self.add_cmd(key)
 		g.flashLED()
 
-	def set_cmd(self, vn):
-		prt(f'Setting cmd to :{vn}')
-		self.cmd = vn
+	def add_cmd(self, vn):
+		prt(f'Adding cmd : {vn}')
+		self.cmd.append(vn)
 		return 'OK'
 
 	def handleDNS(self):
@@ -411,8 +415,7 @@ class WebServer:
 					gc.collect()
 					time.sleep(0.1)
 					if self.cmd:
-						Exec(self.cmd)
-						self.cmd = ''
+						execRC(self.cmd.pop(0))
 				if hasattr(g, 'MSENSOR'):
 					g.MSENSOR.run1()
 			except Exception as e:

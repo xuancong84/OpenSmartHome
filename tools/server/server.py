@@ -5,6 +5,7 @@ import os, sys, traceback, argparse, math, requests, json, re, webbrowser
 import subprocess, random, time, threading, socket, scipy, sympy, mpmath
 import vlc, signal, qrcode, qrcode.image.svg
 import pandas as pd
+from types import SimpleNamespace
 from collections import *
 from io import StringIO
 from flask import Flask, Response, request, send_from_directory, send_file, render_template, render_template_string
@@ -33,6 +34,7 @@ logging.getLogger('werkzeug').setLevel(logging.ERROR)
 sock = Sock(app)
 get_volume = lambda: RUN("amixer get Master | awk -F'[][]' '/Left:/ { print $2 }'").rstrip('%\n')
 ping = lambda ip: os.system(f'ping -W 1 -c 1 {ip}')==0
+ssh = lambda ip, cmd='echo': os.system(f'ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {ip} {cmd}')==0
 
 inst = vlc.Instance()
 event = vlc.EventType()
@@ -976,7 +978,7 @@ def tv_wscmd(name, cmd):
 			report_title(name, cmd.split(' ', 1)[1])
 		elif cmd.startswith('mark '):
 			mark(name, *cmd.split(' ', 2)[1:])
-			tv(ip2tvname(name), 'screenOn')
+			# tv(ip2tvname(name), 'screenOn')
 		elif cmd.startswith('MARK '):
 			MARK(name, json.loads(cmd.split(' ', 1)[1]))
 		elif cmd.startswith('goto_idx '):
@@ -1474,14 +1476,6 @@ def autoFanOn(name='', level=None):
 	run_thread(autoFanLevel, name, level, True)
 	return 'OK'
 
-def killMode():
-	global P_ext, P_hidecursor
-	os.killpg(os.getpgid(P_ext.pid), signal.SIGKILL)
-	P_ext = None
-	if sys.platform=='linux' and P_hidecursor is not None:
-		os.killpg(os.getpgid(P_hidecursor.pid), signal.SIGKILL)
-		P_hidecursor = None
-
 @app.route('/tuyaOutlet/<func>/<path:name_or_obj>')
 def tuyaOutlet(func, name_or_obj):
 	try:
@@ -1507,6 +1501,14 @@ def ExecRC(name_or_obj):
 	except:
 		return traceback.format_exc()
 
+def killMode():
+	global P_ext, P_hidecursor
+	if isinstance(P_ext, subprocess.Popen):
+		os.killpg(os.getpgid(P_ext.pid), signal.SIGKILL)
+		P_ext = None
+	if sys.platform=='linux' and P_hidecursor is not None:
+		os.killpg(os.getpgid(P_hidecursor.pid), signal.SIGKILL)
+		P_hidecursor = None
 
 # For OpenHomeKaraoke
 def KTV(turn_on):
@@ -1551,11 +1553,32 @@ def RetroGame(img=''):
 		P_ext = subprocess.Popen(['./bato-launch.sh', 'stop'], preexec_fn=os.setsid)
 		cpufreq_set(0)
 
+# For Computer-gaming
+def PCGame(turn_on=True):
+	gamePC = Devices['gamePC']
+	if turn_on:
+		if not ping(gamePC['IP']):
+			send_wol({'data': gamePC['mac']})
+		tv_name, input_id = list_get_args(gamePC['screen'].split(':'), 2, [''])
+		tv_on_if_off(tv_name, True)
+		if input_id:
+			tv_setInput(tv_name, input_id)
+		while not ssh(gamePC['IP']):
+			time.sleep(1)
+		P_ext = SimpleNamespace(mode='PCGame')
+	else:
+		ssh(gamePC['IP'], 'sudo poweroff')
+		P_ext = None
+
 # Enter mode
 @app.route('/Mode')
 @app.route('/Mode/<mode>')
 @app.route('/Mode/<mode>/<path:args>')
 def Mode(mode='', args=''):
+	run_thread(_Mode, mode, args)
+	return 'OK'
+
+def _Mode(mode='', args=''):
 	global P_ext
 
 	if P_ext != None:
@@ -1564,6 +1587,8 @@ def Mode(mode='', args=''):
 			KTV(False)
 		elif cur_mode == 'RetroGame':
 			RetroGame(False)
+		elif cur_mode == 'PCGame':
+			PCGame(False)		
 		else:
 			killMode()
 
@@ -1571,8 +1596,9 @@ def Mode(mode='', args=''):
 		KTV(True)
 	elif mode == 'RetroGame':
 		RetroGame(args)
-		
-	return 'OK'
+	elif mode == 'PCGame':
+		PCGame(True)
+
 
 # For smartphone console
 ip2qr = {}
