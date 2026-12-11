@@ -250,6 +250,8 @@ input {font-size:15px;}
 	<div id="header" style="width:100%; position:fixed; top:0px;">
 		<h2 style="font-size: 64px; float: right; position: fixed; right: 0px; top: 0px; margin: 10px; cursor:pointer">
 			<span title="Open Music Playlist" onclick="openPlayList()">🎶</span>
+			{% if tvbox != '{}' %}<span title="Open {{tvbox_first}} (right-click to show all)" onclick="openSvc({{tvbox|forceescape}})" oncontextmenu="svcMenu(event, {{tvbox|forceescape}})">📺</span>{% endif %}
+			{% if mediamgr != '{}' %}<span title="Open {{mediamgr_first}} (right-click to show all)" onclick="openSvc({{mediamgr|forceescape}})" oncontextmenu="svcMenu(event, {{mediamgr|forceescape}})">📡</span>{% endif %}
 			<span title="Play NAS media on this computer in a new tab" onclick="openInNewTab('/webPlay/0/KTV')">🎥</span>
 			<span id="recButton" title="Send voice command to the selected hub controller" onclick="ASR()">🗣</span>
 		</h2>
@@ -326,6 +328,24 @@ input {font-size:15px;}
 function getById(id_str) { return document.getElementById(id_str); }
 function getByClass(cls_str, cmd) { for(var e of document.getElementsByClassName(cls_str))eval('e'+cmd); }
 function openInNewTab(url) {window.open(url, '_blank').focus();}
+function svcURL(v){return v.startsWith(':') ? location.protocol+'//'+location.hostname+v : v;}
+function openSvc(d){const v=Object.values(d)[0]; if(v) openInNewTab(svcURL(v));}
+function svcMenu(ev, d){
+	ev.preventDefault();
+	const old=document.getElementById('svcMenu'); if(old) old.remove();
+	const m=document.createElement('div'); m.id='svcMenu';
+	m.style.cssText=`position:fixed;left:${ev.clientX}px;top:${ev.clientY}px;background:#fff;color:#000;border:1px solid #888;box-shadow:2px 2px 6px #0006;z-index:99999;font:16px sans-serif;`;
+	for(const [k,v] of Object.entries(d)){
+		if(!v) continue;
+		const it=document.createElement('div'); it.textContent=k; it.title=svcURL(v);
+		it.style.cssText='padding:6px 16px;cursor:pointer;white-space:nowrap';
+		it.onmouseenter=()=>it.style.background='#cde'; it.onmouseleave=()=>it.style.background='';
+		it.onclick=()=>{m.remove(); openInNewTab(svcURL(v));};
+		m.appendChild(it);
+	}
+	document.body.appendChild(m);
+	setTimeout(()=>document.addEventListener('click',()=>m.remove(),{once:true}),0);
+}
 function isString(s){return typeof s === 'string' || s instanceof String;}
 function isMixedProtocol(){return (window.location.href.startsWith('https://')+cur_hub_pfx.startsWith('https://'))==1;}
 function GET(url, onOkay=null, onFail=null) {

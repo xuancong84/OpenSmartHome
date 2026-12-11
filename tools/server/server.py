@@ -220,7 +220,8 @@ def get_favicon():
 
 @app.route('/')
 def get_index_page():
-	return render_template('index.html', hubs=HUBS)
+	return render_template('index.html', hubs=HUBS, tvbox=json.dumps(Devices.get('TVBox') or {}), mediamgr=json.dumps(Devices.get('MediaManager') or {}),
+			tvbox_first=next(iter(Devices.get('TVBox') or {}), ''), mediamgr_first=next(iter(Devices.get('MediaManager') or {}), ''))
 
 @tool
 @app.route('/get_http/<path:url>')

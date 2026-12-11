@@ -7,11 +7,15 @@ from lib.utils import *
 
 # all fields must be set, if absent put ''
 Devices = {
-	'LGspeaker': {
-		'type': 'bluetooth',
-		'mac': '54:15:89:25:FB:C3',
-		'on': [None, 'sudo external/lg_xboom_ctl.py set_rgb'],
-		'off': 'sudo external/lg_xboom_ctl.py enter_standby'
+	'MP3': {
+		'speaker': {
+			'type': 'bluetooth',
+			'mac': '54:15:89:25:FB:C3',
+			'on': [None, 'sudo external/lg_xboom_ctl.py set_rgb'],
+			'off': 'sudo external/lg_xboom_ctl.py enter_standby',
+		},
+		'off_delay_sec': 200,
+		'default_list': 'Desktop/musics.m3u',
 	},
 	'KTV': {
     	'speaker': {
@@ -23,20 +27,23 @@ Devices = {
 		'screen': 'livingTV:HDMI_2',
 		'run': '~/projects/pikaraoke/run-cloud.sh',
 	},
-	'livingTV': {
-
-	},
-	'masterTV': {
-
-	},
-	'commonTV': {
-
-	},
+	'livingTV': {},
+	'masterTV': {},
+	'commonTV': {},
 	'gamePC': {
 		'mac': 'c8:ff:bf:0b:e0:ed',
 		'IP': '192.168.50.90',
 		'screen': 'livingTV:HDMI_1',
-	}
+	},
+	'MediaManager': {
+		'Radarr': ':7878',
+		'Prowlarr': ':9696',
+		'Bazarr': ':6767',
+		'qBittorrent': ':8080',
+	},
+	'TVBox': {
+		'夜帧影视': ':8090'
+	},
 }
 KTV_SPEAKER='10:3C:88:17:20:78'
 KTV_SPEAKER_ON={'protocol':'BLE', 'data': '0201011bffff00ee1bc878f64a4491542fb40e6e1b2120a5443c1ea5e2a6dd'}
