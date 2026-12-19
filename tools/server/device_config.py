@@ -26,6 +26,7 @@ Devices = {
 		},
 		'screen': 'livingTV:HDMI_2',
 		'run': '~/projects/pikaraoke/run-cloud.sh',
+		'port': '5000',
 	},
 	'livingTV': {},
 	'masterTV': {},

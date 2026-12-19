@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 
 import os, sys, traceback, argparse, math, requests, json, re, webbrowser
+from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor
 import subprocess, random, time, threading, socket, scipy, sympy, mpmath
 import vlc, signal, qrcode, qrcode.image.svg
 import pandas as pd
@@ -218,10 +220,40 @@ def get_file(filename=''):
 def get_favicon():
 	return send_file('template/favicon.ico')
 
+def _svc_groups():
+	ktv_port = str((Devices.get('KTV') or {}).get('port') or '').strip()
+	return {
+		'ktv': {'KTV': ':'+ktv_port} if ktv_port else {},
+		'tvbox': Devices.get('TVBox') or {},
+		'mediamgr': Devices.get('MediaManager') or {},
+	}
+
+def _svc_listening(url, timeout=0.3):
+	# ':port' means a port on this server host; otherwise a full URL
+	try:
+		if url.startswith(':'):
+			host, port = '127.0.0.1', int(url[1:].split('/')[0])
+		else:
+			u = urlparse(url)
+			host, port = u.hostname, u.port or (443 if u.scheme == 'https' else 80)
+		with socket.create_connection((host, port), timeout=timeout):
+			return True
+	except Exception:
+		return False
+
+@app.route('/svc_status')
+def get_svc_status():
+	urls = list({v for g in _svc_groups().values() for v in g.values() if v})
+	with ThreadPoolExecutor(max_workers=max(1, len(urls))) as ex:
+		return dict(zip(urls, ex.map(_svc_listening, urls)))
+
 @app.route('/')
 def get_index_page():
-	return render_template('index.html', hubs=HUBS, tvbox=json.dumps(Devices.get('TVBox') or {}), mediamgr=json.dumps(Devices.get('MediaManager') or {}),
-			tvbox_first=next(iter(Devices.get('TVBox') or {}), ''), mediamgr_first=next(iter(Devices.get('MediaManager') or {}), ''))
+	g = _svc_groups()
+	first = lambda d: next(iter(d), '')
+	return render_template('index.html', hubs=HUBS,
+		ktv=json.dumps(g['ktv']), tvbox=json.dumps(g['tvbox']), mediamgr=json.dumps(g['mediamgr']),
+		ktv_first=first(g['ktv']), tvbox_first=first(g['tvbox']), mediamgr_first=first(g['mediamgr']))
 
 @tool
 @app.route('/get_http/<path:url>')
@@ -690,18 +722,25 @@ def tv_on_if_off(tv_name, wait_ready=False):
 	"""
 	tvinfo = tv2lginfo(tv_name)
 	if not is_tv_on(tv_name):
-		send_wol({'data': tvinfo['mac']})
+		send_wol({'data': tvinfo['mac']}, N=3)
 		time.sleep(5)
 	if wait_ready:
+		t0 = time.time()
 		while not is_tv_ready(tv_name):
-			time.sleep(1)
+			if time.time() - t0 > 60:
+				return 'Failed: TV did not turn on within 60 seconds'
+			if not is_tv_on(tv_name):	# resend WOL in case the previous packets were lost
+				send_wol({'data': tvinfo['mac']}, N=3)
+			time.sleep(3)
 		time.sleep(1)
 	return 'OK'
 os.tv_on_if_off = tv_on_if_off
 
 @app.route('/tv_setInput/<tv_name>')
 def tv_setInput(tv_name, input_id):
-	tv_on_if_off(tv_name, wait_ready=True)
+	ret = tv_on_if_off(tv_name, wait_ready=True)
+	if ret != 'OK':
+		return ret
 	os.system(f'{LG_TV_BIN} --name {tv_name} setInput {input_id}')
 	return 'OK'
 
@@ -884,7 +923,9 @@ def _tvPlay(name, listfilename, url_root=''):
 		get_tv_data(tv_name)['playlist'] = json.loads(listfilename)
 		listfilename = ''
 	if tv_name in _tv2lginfo:
-		tv_on_if_off(tv_name, True)
+		ret = tv_on_if_off(tv_name, True)
+		if ret != 'OK':
+			return ret
 		return tv(tv_name, f'openBrowserAt "{url_root}/webPlay/{tm_info}/{listfilename}"')
 	else:
 		return IP2websock.send(get_tv_ip(tv_name), f'seturl("{url_root}/webPlay/{tm_info}/{listfilename}")') or 'OK'
@@ -1520,8 +1561,9 @@ def KTV(turn_on):
 		stop()
 		if KTV_SPEAKER_ON:
 			execRC(KTV_SPEAKER_ON)
-		tv_on_if_off(tv_name, True)
-		if input_id:
+		if tv_on_if_off(tv_name, True) != 'OK':
+			LOG(f'KTV: TV {tv_name} did not turn on, skip setting input')
+		elif input_id:
 			tv_setInput(tv_name, input_id)
 		set_audio_device(KTV_SPEAKER, 5)
 		P_ext = subprocess.Popen(KTV_EXEC, shell=True, preexec_fn=os.setsid)
@@ -1542,8 +1584,9 @@ def RetroGame(img=''):
 		cpufreq_set(1)
 		try:
 			tv_name, input_id = list_get_args(GAME_SCREEN.split(':'), 2, [''])
-			tv_on_if_off(tv_name, True)
-			if input_id:
+			if tv_on_if_off(tv_name, True) != 'OK':
+				LOG(f'RetroGame: TV {tv_name} did not turn on, skip setting input')
+			elif input_id:
 				tv_setInput(tv_name, input_id)
 		except:
 			pass
@@ -1561,8 +1604,9 @@ def PCGame(turn_on=True):
 		if not ping(gamePC['IP']):
 			send_wol({'data': gamePC['mac']})
 		tv_name, input_id = list_get_args(gamePC['screen'].split(':'), 2, [''])
-		tv_on_if_off(tv_name, True)
-		if input_id:
+		if tv_on_if_off(tv_name, True) != 'OK':
+			LOG(f'PCGame: TV {tv_name} did not turn on, skip setting input')
+		elif input_id:
 			tv_setInput(tv_name, input_id)
 		while not ssh(gamePC['IP']):
 			time.sleep(1)

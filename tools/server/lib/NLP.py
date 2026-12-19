@@ -725,7 +725,7 @@ def send_udp(obj):
 		LOG(e)
 		return str(e)
 	
-def send_wol(obj):
+def send_wol(obj, N=3):
 	try:
 		mac = obj['data']
 		if len(mac) == 17:
@@ -734,7 +734,9 @@ def send_wol(obj):
 			return f"Incorrect MAC address format: {mac}"
 		s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 		s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-		nsent = s.sendto(bytes.fromhex("F"*12 + mac*16), (obj.get('IP', '255.255.255.255'), obj.get('PORT', 9)))
+		for i in range(N):
+			nsent = s.sendto(bytes.fromhex("F"*12 + mac*16), (obj.get('IP', '255.255.255.255'), obj.get('PORT', 9)))
+			time.sleep(0.01*i)
 		s.close()
 		return f'OK, sent {nsent} bytes'
 	except Exception as e:
@@ -794,7 +796,7 @@ def execRC(s, stack=0):
 			res = []
 			for i in s:
 				res += [execRC(i, stack+1)]
-			return '\r\n'.join(res)
+			return '\r\n'.join(map(str, res))
 		elif type(s)==str:
 			if s.startswith('http'):
 				requests.get(url_encode(s),timeout=5).close()
