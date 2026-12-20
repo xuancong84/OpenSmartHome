@@ -255,6 +255,73 @@ def get_index_page():
 		ktv=json.dumps(g['ktv']), tvbox=json.dumps(g['tvbox']), mediamgr=json.dumps(g['mediamgr']),
 		ktv_first=first(g['ktv']), tvbox_first=first(g['tvbox']), mediamgr_first=first(g['mediamgr']))
 
+# Remote mouse/keyboard (HID) for the server's X11 desktop, driven by xdotool
+HID_DISPLAY = os.environ.get('HID_DISPLAY', ':0')
+HID_MODS = {'ctrl':'Control_L', 'alt':'Alt_L', 'shift':'Shift_L', 'super':'Super_L'}
+HID_KEY_RE = re.compile(r'^[A-Za-z0-9_]{1,24}$')
+_hid_proc, _hid_lock = None, threading.Lock()
+
+def _hid_send(line):
+	"""Feed one xdotool command line to a persistent `xdotool -` process (restarted if it died)"""
+	global _hid_proc
+	with _hid_lock:
+		for _ in range(2):
+			try:
+				if _hid_proc is None or _hid_proc.poll() is not None:
+					_hid_proc = subprocess.Popen(['xdotool', '-'], stdin=subprocess.PIPE, text=True, bufsize=1,
+						env=dict(os.environ, DISPLAY=HID_DISPLAY))
+				_hid_proc.stdin.write(line + '\n')
+				_hid_proc.stdin.flush()
+				return True
+			except Exception as e:
+				LOG('HID:', e, file=sys.stderr)
+				_hid_proc = None
+		return False
+
+def _hid_mods(m):
+	return [HID_MODS[x] for x in (m or []) if x in HID_MODS]
+
+def _hid_handle(msg):
+	t = msg.get('t')
+	if t == 'mv':
+		dx, dy = int(msg['dx']), int(msg['dy'])
+		if dx or dy: _hid_send(f'mousemove_relative -- {dx} {dy}')
+	elif t == 'btn':		# b: 1=left 2=middle 3=right; s: down/up/click
+		b, st = int(msg['b']), msg.get('s', 'click')
+		if b not in (1, 2, 3) or st not in ('down', 'up', 'click'): return
+		mods = _hid_mods(msg.get('mods'))
+		pre = [f'keydown {k}' for k in mods] if st != 'up' else []
+		post = [f'keyup {k}' for k in mods] if st != 'down' else []
+		_hid_send(' '.join(pre + [{'down': 'mousedown', 'up': 'mouseup', 'click': 'click'}[st] + f' {b}'] + post))
+	elif t == 'scroll':		# dy>0 scrolls down, dx>0 scrolls right
+		dx, dy = int(msg.get('dx', 0)), int(msg.get('dy', 0))
+		for n, b in ((dy, 5 if dy > 0 else 4), (dx, 7 if dx > 0 else 6)):
+			if n: _hid_send(f'click --repeat {min(abs(n), 20)} --delay 5 {b}')
+	elif t == 'key':		# k: X11 keysym name, s: press/down/up, mods: sticky modifiers
+		k, st = str(msg.get('k', '')), msg.get('s', 'press')
+		if not HID_KEY_RE.match(k) or st not in ('press', 'down', 'up'): return
+		mods = _hid_mods(msg.get('mods'))
+		if st == 'press': _hid_send(' '.join(f'keydown {m}' for m in mods) + (' ' if mods else '') + f'key --delay 0 {k}' + ''.join(f' keyup {m}' for m in mods))
+		else: _hid_send(f'key{st} {k}')
+	elif t == 'text':
+		txt = str(msg.get('s', ''))[:500]
+		if txt: subprocess.run(['xdotool', 'type', '--delay', '5', '--', txt], env=dict(os.environ, DISPLAY=HID_DISPLAY), timeout=30)
+
+@app.route('/hid')
+def hid_page():
+	return render_template('hid.html')
+
+@sock.route('/hid_ws')
+def hid_ws(sock):
+	while sock.connected:
+		try:
+			msg = sock.receive()
+			if msg is None: break
+			_hid_handle(json.loads(msg))
+		except Exception as e:
+			LOG('HID:', e, file=sys.stderr)
+			if not sock.connected: break
+
 @tool
 @app.route('/get_http/<path:url>')
 def get_http(url, timeout=None):

@@ -254,6 +254,7 @@ input {font-size:15px;}
 			{% if tvbox != '{}' %}<span class="svc" data-svc="{{tvbox|forceescape}}" title="Open {{tvbox_first}} (right-click to show all)" onclick="openSvc({{tvbox|forceescape}})" oncontextmenu="svcMenu(event, {{tvbox|forceescape}})">📺</span>{% endif %}
 			{% if mediamgr != '{}' %}<span class="svc" data-svc="{{mediamgr|forceescape}}" title="Open {{mediamgr_first}} (right-click to show all)" onclick="openSvc({{mediamgr|forceescape}})" oncontextmenu="svcMenu(event, {{mediamgr|forceescape}})">📡</span>{% endif %}
 			<span title="Play NAS media on this computer in a new tab" onclick="openInNewTab('/webPlay/0/KTV')">🎥</span>
+			<span title="Remote mouse &amp; keyboard for the server desktop" onclick="openInNewTab('/hid')">🖦</span>
 			<span id="recButton" title="Send voice command to the selected hub controller" onclick="ASR()">🗣</span>
 		</h2>
 		<h2>OpenSmartHome (Central Hub)</h2>

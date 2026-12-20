@@ -1,0 +1,196 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>🖦 Remote Mouse &amp; Keyboard</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d22; color: #ddd; font-family: sans-serif; overscroll-behavior: none; }
+body { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+#bar { display: flex; align-items: center; gap: 8px; font-size: 14px; flex: none; }
+#bar a { color: #8ab4f8; text-decoration: none; }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: #d33; display: inline-block; }
+#dot.on { background: #3c3; }
+#bar label { margin-left: auto; white-space: nowrap; }
+#bar input[type=range] { width: 90px; vertical-align: middle; }
+#pad { flex: 1 1 0; min-height: 90px; border-radius: 10px; background: #2a2d35; border: 1px solid #444; touch-action: none; position: relative; }
+#pad::after { content: 'touchpad: drag = move, tap = click, 2-finger tap = right click, 2-finger drag = scroll, tap+hold+drag = drag-and-drop'; position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 11px; color: #667; padding: 0 8px; pointer-events: none; }
+#mbtns { display: flex; gap: 6px; flex: none; }
+#mbtns .k { flex: 1; height: 44px; }
+#txt { display: flex; gap: 6px; flex: none; }
+#txt input { flex: 1; min-width: 0; height: 36px; font-size: 16px; padding: 0 8px; border-radius: 6px; border: 1px solid #555; background: #111; color: #eee; user-select: text; -webkit-user-select: text; }
+#kb { flex: none; display: flex; flex-direction: column; gap: 4px; touch-action: manipulation; }
+.row { display: flex; gap: 4px; }
+.k { flex: 1 1 0; min-width: 0; height: clamp(34px, 6.2vh, 52px); border-radius: 6px; border: 1px solid #555; background: #3a3d46; color: #eee; font-size: clamp(12px, 2.2vh, 18px); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.k:active, .k.down { background: #5a6ea8; }
+.k.latched { background: #c88a1a; color: #000; }
+.w15 { flex-grow: 1.5; } .w2 { flex-grow: 2; } .w3 { flex-grow: 3; } .w5 { flex-grow: 5; }
+button.k { font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="bar">
+	<span id="dot"></span><span id="status">connecting…</span>
+	<a href="/">⌂ Home</a>
+	<label>Speed <input type="range" id="speed" min="0.5" max="4" step="0.1" value="1.6"></label>
+</div>
+<div id="pad"></div>
+<div id="mbtns">
+	<button class="k" data-b="1">Left</button>
+	<button class="k" data-b="2">Middle</button>
+	<button class="k" data-b="3">Right</button>
+</div>
+<div id="txt">
+	<input id="text" placeholder="Type here with your phone keyboard, then Send" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+	<button class="k" style="flex:none; width:70px; height:36px" id="sendText">Send</button>
+</div>
+<div id="kb"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+// ---------- websocket ----------
+let ws = null, queue = [];
+function connect(){
+	ws = new WebSocket((location.protocol=='https:'?'wss://':'ws://') + location.host + '/hid_ws');
+	ws.onopen = () => { $('dot').className='on'; $('status').textContent='connected'; };
+	ws.onclose = ws.onerror = () => { $('dot').className=''; $('status').textContent='disconnected, retrying…'; ws=null; setTimeout(connect, 1000); };
+}
+connect();
+function send(o){ if (ws && ws.readyState==1) ws.send(JSON.stringify(o)); }
+const vib = () => navigator.vibrate && navigator.vibrate(8);
+
+// ---------- sticky modifiers ----------
+const mods = {ctrl:false, alt:false, shift:false, super:false};
+const activeMods = () => Object.keys(mods).filter(k => mods[k]);
+function clearMods(){ for (const k in mods) mods[k] = false; refreshKeys(); }
+
+// ---------- touchpad ----------
+const pad = $('pad');
+let tch = new Map(), t0 = 0, moved = 0, maxFingers = 0, lastTap = 0, dragging = false, accX = 0, accY = 0, scrollAcc = 0, scrollAccX = 0, pend = {dx:0, dy:0}, timer = null;
+function flush(){ timer = null; if (pend.dx || pend.dy){ send({t:'mv', dx:Math.round(pend.dx), dy:Math.round(pend.dy)}); pend.dx -= Math.round(pend.dx); pend.dy -= Math.round(pend.dy); } }
+function queueMove(dx, dy){
+	const sp = parseFloat($('speed').value), d = Math.hypot(dx, dy), acc = sp * (1 + Math.min(d/12, 2.5)*0.5);	// mild acceleration
+	pend.dx += dx*acc; pend.dy += dy*acc;
+	if (!timer) timer = setTimeout(flush, 16);
+}
+pad.addEventListener('pointerdown', e => {
+	pad.setPointerCapture(e.pointerId);
+	if (tch.size == 0){ t0 = Date.now(); moved = 0; maxFingers = 0; scrollAcc = scrollAccX = 0;
+		if (t0 - lastTap < 300){ dragging = true; send({t:'btn', b:1, s:'down', mods:activeMods()}); } }
+	tch.set(e.pointerId, {x:e.clientX, y:e.clientY});
+	maxFingers = Math.max(maxFingers, tch.size);
+	e.preventDefault();
+});
+pad.addEventListener('pointermove', e => {
+	const p = tch.get(e.pointerId); if (!p) return;
+	const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+	moved += Math.abs(dx) + Math.abs(dy);
+	if (tch.size >= 2){
+		// scroll: content follows the fingers (like a phone); only react to the first finger to avoid double counting
+		if (e.pointerId == tch.keys().next().value){
+			scrollAcc += -dy/14; scrollAccX += -dx/14;
+			const sy = Math.trunc(scrollAcc), sx = Math.trunc(scrollAccX);
+			if (sy || sx){ send({t:'scroll', dy:sy, dx:sx}); scrollAcc -= sy; scrollAccX -= sx; }
+		}
+	} else queueMove(dx, dy);
+	e.preventDefault();
+});
+function endTouch(e){
+	if (!tch.has(e.pointerId)) return;
+	tch.delete(e.pointerId);
+	if (tch.size == 0){
+		flush();
+		if (dragging){ send({t:'btn', b:1, s:'up', mods:activeMods()}); dragging = false; lastTap = 0; clearMods(); }
+		else if (Date.now() - t0 < 300 && moved < 10){
+			if (maxFingers >= 2){ send({t:'btn', b:3, s:'click', mods:activeMods()}); lastTap = 0; }
+			else { send({t:'btn', b:1, s:'click', mods:activeMods()}); lastTap = Date.now(); }
+			vib(); clearMods();
+		} else lastTap = 0;
+	}
+}
+pad.addEventListener('pointerup', endTouch);
+pad.addEventListener('pointercancel', endTouch);
+pad.addEventListener('contextmenu', e => e.preventDefault());
+pad.addEventListener('wheel', e => { send({t:'scroll', dy:Math.sign(e.deltaY)*Math.min(Math.ceil(Math.abs(e.deltaY)/40), 5)}); e.preventDefault(); }, {passive:false});
+
+// ---------- 3 mouse buttons (press & hold works for drag) ----------
+document.querySelectorAll('#mbtns .k').forEach(el => {
+	const b = +el.dataset.b;
+	el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); el.classList.add('down'); send({t:'btn', b, s:'down', mods:activeMods()}); vib(); e.preventDefault(); });
+	const up = e => { if (!el.classList.contains('down')) return; el.classList.remove('down'); send({t:'btn', b, s:'up', mods:activeMods()}); clearMods(); };
+	el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+});
+
+// ---------- keyboard ----------
+// [label, keysym, shifted label, width class];  keysym null => special handler
+const K = (l, k, sl, w) => ({l, k: k || l, sl: sl || null, w: w || ''});
+const L = c => K(c, c.toLowerCase(), c);	// letters shown upper-case
+const pages = {
+	main: [
+		[K('Esc','Escape'), ...'1234567890'.split('').map((c,i) => K(c, c, '!@#$%^&*()'[i])), K('⌫','BackSpace',null,'w15')],
+		[K('Tab','Tab',null,'w15'), ...'QWERTYUIOP'.split('').map(L), K('[','bracketleft','{'), K(']','bracketright','}')],
+		[K('Caps','Caps_Lock',null,'w15'), ...'ASDFGHJKL'.split('').map(L), K(';','semicolon',':'), K("'",'apostrophe','"'), K('Enter','Return',null,'w15')],
+		[{mod:'shift', l:'⇧ Shift', w:'w2'}, ...'ZXCVBNM'.split('').map(L), K(',','comma','<'), K('.','period','>'), K('/','slash','?'), K('-','minus','_'), K('=','equal','+')],
+		[{mod:'ctrl', l:'Ctrl'}, {mod:'super', l:'❖'}, {mod:'alt', l:'Alt'}, K('Space','space',null,'w5'), K('`','grave','~'), K('\\','backslash','|'), K('←','Left'), K('↓','Down'), K('↑','Up'), K('→','Right')],
+	],
+	other: [
+		[K('Esc','Escape'), ...[1,2,3,4,5,6].map(n => K('F'+n,'F'+n))],
+		[...[7,8,9,10,11,12].map(n => K('F'+n,'F'+n)), K('PrtSc','Print')],
+		[K('Ins','Insert'), K('Del','Delete'), K('Home','Home'), K('End','End'), K('PgUp','Prior'), K('PgDn','Next')],
+		[K('Tab','Tab'), K('Caps','Caps_Lock'), K('Menu','Menu'), K('⌫','BackSpace'), K('Enter','Return'), K('Space','space')],
+		[{mod:'ctrl', l:'Ctrl'}, {mod:'super', l:'❖'}, {mod:'alt', l:'Alt'}, {mod:'shift', l:'⇧ Shift'}, K('←','Left'), K('↓','Down'), K('↑','Up'), K('→','Right')],
+	],
+};
+let page = 'main';
+const REPEAT = new Set(['BackSpace','Left','Right','Up','Down','Delete','space','Prior','Next']);
+function pressKey(k){
+	send({t:'key', k, s:'press', mods:activeMods()}); vib();
+	if (activeMods().length) clearMods();
+}
+function build(){
+	const kb = $('kb'); kb.innerHTML = '';
+	pages[page].forEach(r => {
+		const row = document.createElement('div'); row.className = 'row';
+		r.forEach(d => {
+			const b = document.createElement('button'); b.className = 'k ' + (d.w||''); b._d = d; b.textContent = d.l;
+			if (d.mod){
+				b.addEventListener('click', () => { mods[d.mod] = !mods[d.mod]; vib(); refreshKeys(); });
+			} else {
+				let rep = null, rep2 = null;
+				const stop = () => { clearTimeout(rep); clearInterval(rep2); rep = rep2 = null; };
+				b.addEventListener('pointerdown', e => {
+					e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('down');
+					pressKey(d.k);
+					if (REPEAT.has(d.k)) rep = setTimeout(() => { rep2 = setInterval(() => send({t:'key', k:d.k, s:'press', mods:[]}), 50); }, 400);
+				});
+				const up = () => { stop(); b.classList.remove('down'); };
+				b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+			}
+			row.appendChild(b);
+		});
+		kb.appendChild(row);
+	});
+	// page switch + text-box toggle row
+	const row = document.createElement('div'); row.className = 'row';
+	const sw = document.createElement('button'); sw.className = 'k'; sw.textContent = page=='main' ? 'F-keys / Nav / more ▸' : '◂ Alphanumeric';
+	sw.addEventListener('click', () => { page = page=='main' ? 'other' : 'main'; build(); });
+	row.appendChild(sw); kb.appendChild(row);
+	refreshKeys();
+}
+function refreshKeys(){
+	document.querySelectorAll('#kb .k').forEach(b => {
+		const d = b._d; if (!d) return;
+		if (d.mod) b.classList.toggle('latched', mods[d.mod]);
+		else if (d.sl !== null) b.textContent = mods.shift ? d.sl : d.l;
+	});
+}
+build();
+
+// ---------- text box ----------
+function sendText(){ const v = $('text').value; if (v){ send({t:'text', s:v}); $('text').value = ''; } }
+$('sendText').addEventListener('click', sendText);
+$('text').addEventListener('keydown', e => { if (e.key == 'Enter'){ sendText(); e.preventDefault(); } });
+</script>
+</body>
+</html>
