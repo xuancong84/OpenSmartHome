@@ -256,7 +256,31 @@ def get_index_page():
 		ktv_first=first(g['ktv']), tvbox_first=first(g['tvbox']), mediamgr_first=first(g['mediamgr']))
 
 # Remote mouse/keyboard (HID) for the server's X11 desktop, driven by xdotool
-HID_DISPLAY = os.environ.get('HID_DISPLAY', ':0')
+_hid_disp = None
+
+def _hid_env(d):
+	return dict(os.environ, DISPLAY=d)
+
+def _hid_display(refresh=False):
+	"""Find the X display to inject input into: $DISPLAY if set, else auto-detect (physical Xorg server, then any X socket that answers)"""
+	global _hid_disp
+	if os.environ.get('DISPLAY', '').strip(): return os.environ['DISPLAY'].strip()
+	if _hid_disp and not refresh: return _hid_disp
+	cands = []
+	try:	# a physical X server run by the display manager, e.g. "/usr/lib/xorg/Xorg :1 -seat seat0 ..."
+		cands += re.findall(r'(?:^|/)Xorg\S*\s+(:\d+)', subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True).stdout, re.M)
+	except Exception: pass
+	try: cands += [':'+f[1:] for f in sorted(os.listdir('/tmp/.X11-unix'), key=lambda f: int(f[1:]) if f[1:].isdigit() else 999) if f.startswith('X')]
+	except Exception: pass
+	cands.append(':0')
+	for d in dict.fromkeys(cands):
+		try:
+			if subprocess.run(['xdotool', 'getdisplaygeometry'], env=_hid_env(d), capture_output=True, timeout=3).returncode == 0:
+				_hid_disp = d
+				LOG('HID: using display', d, file=sys.stderr)
+				return d
+		except Exception: pass
+	return cands[0]
 HID_MODS = {'ctrl':'Control_L', 'alt':'Alt_L', 'shift':'Shift_L', 'super':'Super_L'}
 HID_KEY_RE = re.compile(r'^[A-Za-z0-9_]{1,24}$')
 _hid_proc, _hid_lock = None, threading.Lock()
@@ -269,7 +293,7 @@ def _hid_send(line):
 			try:
 				if _hid_proc is None or _hid_proc.poll() is not None:
 					_hid_proc = subprocess.Popen(['xdotool', '-'], stdin=subprocess.PIPE, text=True, bufsize=1,
-						env=dict(os.environ, DISPLAY=HID_DISPLAY))
+						env=_hid_env(_hid_display(refresh=_hid_proc is not None)))
 				_hid_proc.stdin.write(line + '\n')
 				_hid_proc.stdin.flush()
 				return True
@@ -281,7 +305,8 @@ def _hid_send(line):
 def _hid_mods(m):
 	return [HID_MODS[x] for x in (m or []) if x in HID_MODS]
 
-def _hid_handle(msg):
+def _hid_handle(msg, held=None):
+	# held: set of keysyms this connection holds down (locked modifiers), so they can be released if it drops
 	t = msg.get('t')
 	if t == 'mv':
 		dx, dy = int(msg['dx']), int(msg['dy'])
@@ -302,10 +327,12 @@ def _hid_handle(msg):
 		if not HID_KEY_RE.match(k) or st not in ('press', 'down', 'up'): return
 		mods = _hid_mods(msg.get('mods'))
 		if st == 'press': _hid_send(' '.join(f'keydown {m}' for m in mods) + (' ' if mods else '') + f'key --delay 0 {k}' + ''.join(f' keyup {m}' for m in mods))
-		else: _hid_send(f'key{st} {k}')
+		else:
+			_hid_send(f'key{st} {k}')
+			if held is not None: (held.add if st == 'down' else held.discard)(k)
 	elif t == 'text':
 		txt = str(msg.get('s', ''))[:500]
-		if txt: subprocess.run(['xdotool', 'type', '--delay', '5', '--', txt], env=dict(os.environ, DISPLAY=HID_DISPLAY), timeout=30)
+		if txt: subprocess.run(['xdotool', 'type', '--delay', '5', '--', txt], env=_hid_env(_hid_display()), timeout=30)
 
 @app.route('/hid')
 def hid_page():
@@ -313,14 +340,20 @@ def hid_page():
 
 @sock.route('/hid_ws')
 def hid_ws(sock):
-	while sock.connected:
-		try:
-			msg = sock.receive()
-			if msg is None: break
-			_hid_handle(json.loads(msg))
-		except Exception as e:
-			LOG('HID:', e, file=sys.stderr)
-			if not sock.connected: break
+	held = set()
+	try:
+		while sock.connected:
+			try:
+				msg = sock.receive()
+				if msg is None: break
+				_hid_handle(json.loads(msg), held)
+			except Exception as e:
+				LOG('HID:', e, file=sys.stderr)
+				if not sock.connected: break
+	finally:
+		for k in held:		# never leave a locked modifier stuck down after the page closes
+			try: _hid_send(f'keyup {k}')
+			except Exception: pass
 
 @tool
 @app.route('/get_http/<path:url>')
@@ -1666,6 +1699,7 @@ def RetroGame(img=''):
 
 # For Computer-gaming
 def PCGame(turn_on=True):
+	global P_ext
 	gamePC = Devices['gamePC']
 	if turn_on:
 		if not ping(gamePC['IP']):
@@ -1690,26 +1724,25 @@ def Mode(mode='', args=''):
 	run_thread(_Mode, mode, args)
 	return 'OK'
 
-def _Mode(mode='', args=''):
+def _Mode(mode='', args='True'):
 	global P_ext
-
-	if P_ext != None:
+	if P_ext != None and getattr(P_ext, 'mode', '') != mode:
 		cur_mode = Try(lambda: P_ext.mode, '')
 		if cur_mode == 'KTV':
 			KTV(False)
 		elif cur_mode == 'RetroGame':
 			RetroGame(False)
 		elif cur_mode == 'PCGame':
-			PCGame(False)		
+			PCGame(False)
 		else:
 			killMode()
 
 	if mode == 'KTV':
-		KTV(True)
+		KTV(Eval(args, True))
 	elif mode == 'RetroGame':
 		RetroGame(args)
 	elif mode == 'PCGame':
-		PCGame(True)
+		PCGame(Eval(args, True))
 
 
 # For smartphone console
@@ -1886,7 +1919,10 @@ if __name__ == '__main__':
 	xauth_add()
 
 	# Create ChatGPT agent
-	from strands_tools import stop as agent_stop
+	try:
+		from strands_tools import stop as agent_stop
+	except ImportError:	# removed in strands-agents-tools 0.9
+		from strands.vended_tools import stop as agent_stop
 	gpt_agent = Agent(
 		model=load_GPT_model(),
 		tools=[listen, speak, show_HTML, RUN, RUNCMD, runsys, tv_list, py_exec, py_eval, \

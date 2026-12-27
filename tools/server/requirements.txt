@@ -1,10 +1,14 @@
 pandas
+yt-dlp
+scipy
 googletrans
 sounddevice
 silero_vad
 hanziconv
 jionlp
 pydub
+audioop-lts; python_version >= "3.13"
+soundfile
 python-vlc
 deebot-t8
 deebot-t8[cli]

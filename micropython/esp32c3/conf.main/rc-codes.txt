@@ -87,10 +87,15 @@ _KF	进入用餐模式	好的	1		['SFS_','DLN','DFN']
 _CW	退出用餐模式	好的	1		['DLF','DFS','LFF']
 CMN	进入家庭影院模式	好的	1		['http://192.168.50.3:8883/autoFan/sofaFan','sleep(2)','LTVPD']
 CMF	退出家庭影院模式	好的	1		['SFS_','sleep(2)','LTVF','sleep(2)','SLF' if g.SL>0 else '']
+CGN	进入电脑游戏模式	好的	1		'http://192.168.50.3:8883/Mode/PCGame'
+CGQ	退出电脑游戏模式	好的	1		'http://192.168.50.3:8883/Mode/PCGame/0'
+CGF	关闭电脑游戏模式	好的	1		['CGQ','LTVF']
+LCN	客厅电脑开启	好的	1		{'protocol': 'WOL', 'data': 'c8:ff:bf:0b:e0:ed'}
+LCF	客厅电脑关闭	好的	1		'http://192.168.50.3:8883/execRC/PCGame(False)'
 _TVB	电视机打开影视仓	好的	1		['LTVN','http://192.168.50.3:8883/tv/livingTV/openBrowserAt http://192.168.50.3:8090']
-_LTVB	客厅电视机打开影视仓	好的	1		['LTVN','http://192.168.50.3:8883/tv/livingTV/openBrowserAt http://192.168.50.3:8090']
-_MTVB	主人房电视机打开影视仓	好的	1		['MTVN','http://192.168.50.3:8883/tv/masterTV/openBrowserAt http://192.168.50.3:8090']
-_CTVB	客人房电视机打开影视仓	好的	1		['CTVN','http://192.168.50.3:8883/tv/commonTV/openBrowserAt http://192.168.50.3:8090']
+LTVB	客厅电视机打开影视仓	好的	1		['LTVN','http://192.168.50.3:8883/tv/livingTV/openBrowserAt http://192.168.50.3:8090']
+MTVB	主人房电视机打开影视仓	好的	1		['MTVN','http://192.168.50.3:8883/tv/masterTV/openBrowserAt http://192.168.50.3:8090']
+CTVB	客人房电视机打开影视仓	好的	1		['CTVN','http://192.168.50.3:8883/tv/commonTV/openBrowserAt http://192.168.50.3:8090']
 _KF1	开饭喽	已进入用餐模式	2		'_KF'
 _CW1	吃完喽	已退出用餐模式	2		'_CW'
 ALLN	客厅全部灯开启	好的	1		['DLN', 'SLN', 'PLN', 'MLN', 'CRLN', 'S1N', 'S2N', 'S3N']
@@ -155,8 +160,8 @@ VPT	蓝牙视频停播	好的	1		'http://192.168.50.3:8883/stop'
 VLCVU	播放软件音量增加	好的	1	VLCV	'http://192.168.50.3:8883/vlcvolme/up'
 VLCVD	播放软件音量降低	好的	1	VLCV	'http://192.168.50.3:8883/vlcvolme/down'
 KTVN	进入卡拉OK模式	正在开启卡拉OK模式请稍侯	1		'http://192.168.50.3:8883/Mode/KTV'
-KTVF	关闭卡拉OK模式	卡拉OK模式已关闭	1		['http://192.168.50.3:8883/Mode','LTVF']
 KTVQ	退出卡拉OK模式	卡拉OK模式已退出	1		'http://192.168.50.3:8883/Mode'
+KTVF	关闭卡拉OK模式	卡拉OK模式已关闭	1		['http://192.168.50.3:8883/Mode','LTVF']
 SVU	系统音量增加	好的	1	SVA	asr_print('volume_up')
 SVD	系统音量减小	好的	1	SVA	asr_print('volume_down')
 HEAR	能听见吗	我能听见	2		

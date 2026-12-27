@@ -6,7 +6,8 @@ from silero_vad import load_silero_vad, VADIterator
 from lib.NLP import *
 from lib.prompts import *
 
-vad_model = load_silero_vad()
+import torch
+vad_model = load_silero_vad(onnx=not hasattr(torch.jit, "load"))	# some torch builds lack torch.jit.load
 vad_iterator = VADIterator(vad_model, threshold=VAD_THRESHOLD, sampling_rate=SPEECH_SAMPLING_RATE)
 def record_voice_until_sil(
 		timeout_wait = 5,						# max wait time for speech to start

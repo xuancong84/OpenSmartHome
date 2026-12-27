@@ -4,3 +4,4 @@ bluez
 mkvtoolnix
 default-jre
 linux-cpupower
+xdotool
